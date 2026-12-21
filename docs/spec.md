@@ -77,6 +77,7 @@ gross_yield   = (eff_farmers * BASE_YIELD * weather_bp / 10_000) * sec_factor_bp
   `gc -= stolen_grain`；`sc -= stolen_silver`；`sb += stolen_silver`。
 - **剿匪**（`g > 0 && b > 0`）：
   `bandit_loss = min(b * 2500 / 10_000, g * 4000 / 10_000)`，
+  若 `bandit_loss == 0 && g >= b`，则 `bandit_loss = 1`（正规军占优时清尾保底剿灭 1 人，防止整数截断导致 1~3 个山贼永远杀不死），
   `garrison_loss = min(g * 1000 / 10_000, b * 400 / 10_000)`，
   `recovered_silver = sb * bandit_loss / b`，
   `b -= bandit_loss`；`g -= garrison_loss`；
