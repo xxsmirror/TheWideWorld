@@ -5,8 +5,8 @@
 ## 当前状态
 
 - **最后更新时间**：2026-12-23
-- **当前切片**：S2（Agent Core v0.1 最小活人引擎 + 6 种大脑对照实验 + 3 项拔线测试）— **已完成**
-- **整体进度**：2/3 切片完成
+- **当前切片**：S2B（world 十年郡县纪事——活人大脑接进 Slice 1 青云郡）— **已完成**
+- **整体进度**：3/4 切片完成（S1 宏观闭环、S2 Agent Core v0.1、S2B world 十年纪事）
 
 ## 已完成
 
@@ -57,6 +57,14 @@
   - 3 项拔线测试全部 PASS：甲洞察力 88→20、己观念/信号开/关、乙谋略 88→20
   - `crates/sim_cli`：新增 `cargo run -p sim_cli -- lab` 子命令，打印 6 人决策实录 + 拔线对照表
   - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 9 个测试全绿；`cargo run -p sim_cli -- lab` 完整输出；Slice 1 原有测试不破坏
+- [x] 2026-12-23 — **Slice 2B world 十年郡县纪事完成**：
+  - `crates/sim_core/src/world_drama.rs`：新增 `world_drama` 模块（ObsKind/InterpKind/ActionKind/Role/Commitment/IdeaStatus 枚举 + InfoCard/IdeaDef/Rel/Actor/Candidate/QuarterRecord/WorldReport 结构），全 i64、BTreeMap/Vec、零浮点、零 HashMap、零角色名/ID 剧情硬编码
+  - 通用引擎：`interpret` 连续解释打分、`update_collective_support` 集体预期、`preview_target` 1 步主观对手预演、`idea_barrier_mod` 观念门槛修正、`evaluate` 统一动作评估（17 种动作按 `(net,gain,kind_str)` 降序，blocked_by 只记录不参选）
+  - 纯数据驱动观念：`PeopleFirst`（民为贵）与 `KingSeed`（王侯将相宁有种乎）各通过 barrier/interp/signal_w 3 接口接入
+  - 两阶段结算：阶段 1 按 ID 只读评估，阶段 2 按 ID 顺序执行（被下狱跳过非复仇、FrameRival 跳过已入狱目标、SellOutComrade 跳过已掌权/已出狱目标），末尾调用 Slice 1 `step` + 围城掉城防 + 白银守恒断言
+  - `crates/sim_cli/src/main.rs`：新增 `cargo run -p sim_cli -- world` 子命令，输出大白话《青云郡十年纪事》（顶部阅读说明、太平季度自动折叠、关键决策两行呈现、底部十年结局卡片）
+  - 新黄金测试 `test_world_drama_golden_and_silver_conserved`：确定性逐字段一致、每季白银 1_550_000、第 99 年末精确宏观与人物状态全部通过
+  - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 11 个测试全绿；`cargo run -p sim_cli -- world` 完整输出；Slice 1 / Slice 2 原有代码与测试不破坏
 
 ## 阻塞项
 
@@ -64,7 +72,7 @@
 
 ## 下步指令
 
-1. **Slice 1 + Slice 2 均已完成**，下一步等待 Slice 3 任务分配
+1. **Slice 1 + Slice 2 + Slice 2B 均已完成**，下一步等待 Slice 3 任务分配
 2. 如需继续开发，按 `docs/spec.md` 中 S3 任务清单执行
 3. 所有代码已就绪，可直接进入下一切片
 
@@ -78,4 +86,6 @@
 - **戏剧引擎关键设计**：信息空间约束（角色只能使用自己 info_space 里的卡片生成候选动作）+ 通用打分器（收益 − 风险阻力 − 社交阻力 − 心理阻力），零角色 ID/名字硬编码
 - **Agent Core v0.1 关键设计**：观察与解释分离（InfoCard 拆分 ObservationKind/InterpretationKind）+ 纯数据驱动观念（IdeaDef 3 接口：normative_barrier_mods / interp_prior_mods / collective_signal_weight）+ 统一算账公式（net = goal_gain - physical_risk - social_cost - identity_cost）+ 承诺锁非补偿性拦截 + 1 步对手预演（acumen >= 70 触发）
 - **拔线测试关键发现**：洞察力影响解释准度（甲 88→20 从"亲自查证"分叉到"护亲避险"）；观念+公开信号共同驱动集体预期（己有观念+有信号选"借机号召反抗"，无信号或无观念选"亲自查证"）；谋略决定能否有效执行复杂招式（乙 88→20 从"借刀诬陷"分叉到"隐忍观望"）
+- **Slice 2B world 关键设计**：把活人大脑接进宏观引擎——每季先广播宏观态势卡片（旱灾/山贼/城防/抗税）再两阶段结算；InfoCard 用 `BTreeMap<(ObsKind,u64),InfoCard>` 去重并软上限 16 张；观念 PeopleFirst/KingSeed 通过 barrier/interp/signal_w 三接口接入；`evaluate` 统一 17 种动作打分，blocked_by 底线拦截只记录不参选；末尾复用 Slice 1 `step` 宏观结算 + 围城掉城防 + 白银守恒断言
+- **Slice 2B 黄金发现**：第 92 年陆沉狱中复仇格杀郡守陆严、留下"弑父/弑主之疤"流亡，沈默接任郡守；第 99 年末百姓 2961、郡兵 148、白银守恒 PASS；秦霜/谢铮心防归零，沈默百姓口碑 -28
 

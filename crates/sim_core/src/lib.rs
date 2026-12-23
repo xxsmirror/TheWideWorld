@@ -309,6 +309,7 @@ pub fn step(state: &CountyState, weather_bp: i64, tax_grain_bp: i64) -> CountySt
 
 
 pub mod agent_v01;
+pub mod world_drama;
 
 
 #[cfg(test)]

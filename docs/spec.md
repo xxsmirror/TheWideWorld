@@ -235,3 +235,56 @@ net_score = goal_gain - physical_risk - social_cost - identity_cost
 - [x] `cargo run -p sim_cli -- lab` 完整输出
 - [x] Slice 1 原有测试不破坏
 
+## Slice 2B：world 十年郡县纪事（活人大脑接进青云郡）
+
+### 目标
+
+在不破坏 Slice 1（`cargo run -p sim_cli` 百年风洞及两个手算黄金基准测试）与 Slice 2（`lab` 子命令）的前提下，新增 `crates/sim_core/src/world_drama.rs`（纯整数、零浮点、零 `HashMap`、零角色名/ID 硬编码）与命令行子命令 `cargo run -p sim_cli -- world`，输出普通人一眼能读懂的大白话《青云郡十年纪事》。
+
+### 核心数据协议
+
+- `InfoCard` 存放在 `BTreeMap<(ObsKind, u64), InfoCard>`，天然按 `(观察类型, 对象ID)` 去重，软上限 16 张，超限删最旧 `tick`。
+- 每季 `prune_stale(tick)`：删除 `tick - card.tick > 1` 的宏观过期卡片（`DroughtShortage`/`BanditSurge`/`CityDefenseLow`/`TaxHikeInDrought`/`PublicRebelSignal`），并把 `rumor_cooldown` 各项减 1。
+- `Rel { hope, grievance, warmth, fear }`，缺失默认 `{20, 0, 0, 10}`。
+- 连续解释打分 `interpret(actor, obs, true_like, bias, crisis_plausibility)`：
+  - `true_score = 20 + insight*7/10`，`bias_score = 25 + (100-insight)*6/10`；
+  - `CostlySincerity`: `bias += defense*5/10`；`RumorPlotting`: `bias += power*3/10 + crisis_plausibility`, `true += insight*2/10`；
+  - `TaxHikeInDrought`: `role==Governor` 则 `true += 20`，`famine_trauma` 则 `bias += 35`；
+  - 遍历观念 `mult = Internalized?2:1`，`true += mods[(obs,true_like)]*mult/2`，`bias += mods[(obs,bias)]*mult/2`；
+  - `bias>truth` 返回 `(bias,false,clamp(5000+(bias-truth)*80,4500,9500))`，否则 `(true_like,true,clamp(5000+(truth-bias)*80,4500,9800))`。
+- 集体预期 `update_collective_support`：从 1000 起，`PublicRebelSignal` RisingRevolt +2000 否则 +800，`BanditSurge` RisingRevolt +2500 否则 +1000，`DroughtShortage && SevereFamine` +1000，`base>=3000` 累加所有 `Internalized` 观念 `signal_w`，最后 `clamp(0,10_000)`。
+- 1 步主观对手预演 `preview_target`：仅 `acumen>=70` 启用，读 `perceived_insight` 与 `get_rel`。
+
+### 纯数据驱动观念（3 接口）
+
+| 观念 | barrier | interp | signal_w |
+|------|---------|--------|----------|
+| `PeopleFirst`（民为贵） | `OpenGranary:-30, TaxAndHoard:+25, AdviseRelief:-25, HelpCivilians:-20, FleeWithSilver:+30, SurrenderCity:+20` | `(TaxHikeInDrought,Tyranny):+35, (DroughtShortage,SevereFamine):+25` | 1000 |
+| `KingSeed`（王侯将相宁有种乎） | `LeadUprising:-55, TaxAndHoard:+15, SurrenderCity:+20` | `(TaxHikeInDrought,Tyranny):+40, (PublicRebelSignal,RisingRevolt):+45` | 2500 |
+
+`idea_barrier_mod(actor, action)`：`Internalized` 全额，`Heard` 取 `mod/3`（向零截断）。
+
+### 统一动作评估 `evaluate`
+
+`net = gain - risk - social - identity`，按 `(net, gain, kind_str)` 降序取第 1 名主选、第 2 名次选；带 `blocked_by` 的候选只记录日志供展示，不参与主选。快捷条件：`has_drought`、`has_bandit_surge`、`civil_low = grain_civil < peasants*120`。动作覆盖：掌权者（`NormalTax`/`TaxAndHoard`/`OpenGranary`/`DetainSuspect`/`ReleaseForDeal`/`FleeWithSilver`/`SurrenderCity`）、朝堂军伍（`AdviseRelief`/`HelpCivilians`/`FrameRival`/`SellOutComrade`/`RescueAlly`/`DesperateCharge`/`Retreat`）、入狱复仇（`VengefulEscapeStrike`）、起义首领（`LeadUprising`），以及人人可选的 `Wait`。
+
+### 两阶段结算与一致护栏
+
+第 90~99 年共 40 季，前 12 季 `weather_bp=5500`、后 28 季 `10_000`。阶段 1 按 ID `1..=6` 只读评估存活且非 `Exile`/`Fled` 者；阶段 2 按 ID 顺序执行（被下狱者跳过非 `VengefulEscapeStrike` 动作，`FrameRival` 跳过已入狱目标，`SellOutComrade` 跳过已掌权/已出狱目标）。末尾调用 Slice 1 `step`，再检查围城掉城防（`bandits >= max(160, garrison*2) && unrest_bp>=5500 && rebel_rally` 时掉 `min(45,(bandits-garrison)*22/max(1,garrison))`，归零破城易主、大赦天牢、开仓半数、收编流民），最后断言白银守恒 `silver_civil+silver_gov+silver_bandit+escaped_silver_total == 1_550_000`。
+
+### 初始数据
+
+沿用 Slice 1 第 89 年末状态：`P=2738, G=136, B=0, GC=553_269, GG=627_196, SC=843_833, SG=706_167, SB=0, U=0`，`city_def=100`。6 名纯参数角色（陆严/陆沉/沈默/谢铮/秦霜/韩烈）与初始关系、主观认知均按规格硬编码为纯参数，零剧情专属逻辑。
+
+### 黄金验收测试
+
+`test_world_drama_golden_and_silver_conserved`：连跑两遍逐字段一致；每季白银严格等于 `1_550_000`；第 99 年末 `peasants=2961, garrison=148, bandits=0, grain_civil=533_897, grain_gov=659_353, silver_civil=831_590, silver_gov=718_410, silver_bandit=0, unrest_bp=0, city_def=100`；`陆严.alive==false`、`陆沉.role==Exile` 且带疤 `"弑父/弑主之疤"`、`沈默.role==Governor` 且 `rep_people==-28`、`谢铮.defense==0`、`秦霜.defense==0` 且 `rep_people==100`。
+
+### 验收标准
+
+- [x] `cargo clippy --workspace --all-targets -- -D warnings` 零警告
+- [x] `cargo test --workspace` 全绿（含 Slice 1 + Slice 2 + 新黄金测试）
+- [x] `cargo run -p sim_cli -- world` 完整输出《青云郡十年纪事》
+- [x] Slice 1 / Slice 2 原有代码与测试不破坏
+
+

@@ -3,7 +3,7 @@
 //! Slice 1 实现：100 年（400 季度）旱灾风洞 CLI。
 //! 戏剧模式：16 季度大旱微观人物碰撞实录。
 
-use sim_core::{step, CountyState, agent_v01};
+use sim_core::{step, CountyState, agent_v01, world_drama};
 
 /// 关键时间点（季度）
 const KEY_QUARTERS: [usize; 13] = [1, 20, 40, 48, 52, 60, 80, 120, 132, 160, 240, 320, 400];
@@ -12,6 +12,8 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() > 1 && args[1] == "lab" {
         run_lab();
+    } else if args.len() > 1 && args[1] == "world" {
+        run_world();
     } else {
         run_wind_tunnel();
     }
@@ -115,6 +117,108 @@ fn run_wind_tunnel() {
     if !conservation_pass {
         std::process::exit(1);
     }
+}
+
+// ============================================================================
+// Slice 2B：青云郡十年纪事（大白话战报）
+// ============================================================================
+
+fn run_world() {
+    let report = world_drama::run_world_drama();
+
+    println!("════════════════════════════════════════════════════════════");
+    println!("            《青云郡十年纪事》（第 90 ~ 99 年）");
+    println!("════════════════════════════════════════════════════════════\n");
+
+    println!("【阅读说明】");
+    println!("  · 每行「大白话剧情」讲清一件事：谁、做了什么、为什么。");
+    println!("  · 括弧里的「权衡小票」写清这一季选了谁、弃了谁：");
+    println!("    (选:动作 +净分 / 弃:次选 +净分 | 预演或底线拦截备注)");
+    println!("  · 「心防」取值 0=完全敞开，100=极度防备；越低越易被真诚打动。\n");
+
+    // 主体纪事：太平季度自动折叠成一行汇总
+    let mut quiet: Option<(i64, i64, i64, CountyState)> = None; // (年首, 年末, 起始百姓, 末态)
+    let flush = |quiet: &mut Option<(i64, i64, i64, CountyState)>| {
+        if let Some((ys, ye, sp, snap)) = quiet {
+            println!("  [第{}~{}年] 风调雨顺，休养生息：百姓 {} -> {}，民怨 {} bp",
+                ys, ye, sp, snap.peasants, snap.unrest_bp);
+        }
+        *quiet = None;
+    };
+
+    for q in &report.quarters {
+        if q.is_quiet {
+            quiet = Some(match quiet {
+                None => (q.year, q.year, q.macro_after.peasants, q.macro_after.clone()),
+                Some((ys, _, sp, _)) => (ys, q.year, sp, q.macro_after.clone()),
+            });
+            continue;
+        }
+        flush(&mut quiet);
+
+        println!("── 第{}年（第{}季） 天时{} 税率{}% ──", q.year, q.quarter_idx,
+            if q.weather_bp == 10_000 { "丰" } else { "旱" },
+            q.tax_bp / 100);
+        for beat in &q.beats {
+            println!("  {}. {}", q.year, beat);
+        }
+        for d in &q.decisions {
+            let c = &d.chosen;
+            let second = d.second.as_ref().map(|s| format!("弃:{} +{}", s.action.display_name(), s.net));
+            let mut note = String::new();
+            if let Some(b) = &c.blocked_by {
+                note.push_str(&format!("底线拦截「{}」", b));
+            }
+            if !c.note.is_empty() {
+                note.push_str(&c.note);
+            }
+            let second_part = second.map(|s| format!(" / {}", s)).unwrap_or_default();
+            println!("    · {:<4} 选「{}」+{} {} [心防{}]",
+                d.char_name, c.action.display_name(), c.net, second_part,
+                report.actors.iter().find(|a| a.id == d.char_id).map(|a| a.defense).unwrap_or(0));
+            if !note.is_empty() {
+                println!("        └ {}", note);
+            }
+        }
+        println!();
+    }
+    flush(&mut quiet);
+
+    // 底部结局卡片
+    println!("════════════════════════════════════════════════════════════");
+    println!("【十年结局】\n");
+    println!("  {:<6} | {:<14} | {:<8} | {:<8} | {:<16}",
+        "姓名", "生死与身份", "心防", "百姓口碑", "疤痕/带走官银");
+    println!("  ------------------------------------------------------------------------");
+    for a in &report.actors {
+        let fate = if !a.alive {
+            format!("殁·{}", a.role.display_name())
+        } else {
+            format!("在·{}", a.role.display_name())
+        };
+        let scar = if a.scars.is_empty() {
+            String::new()
+        } else {
+            a.scars.join("、")
+        };
+        println!("  {:<6} | {:<14} | {:<8} | {:<8} | {:<16}",
+            a.name, fate, a.defense, a.rep_people, scar);
+    }
+
+    let m = &report.macro_final;
+    let silver_ok = m.silver_civil + m.silver_gov + m.silver_bandit + report.escaped_silver_total == 1_550_000;
+    println!("\n  人口 {} | 郡兵 {} | 山贼 {} | 民粮 {} | 官粮 {} | 民怨 {} bp | 城防 {}",
+        m.peasants, m.garrison, m.bandits, m.grain_civil, m.grain_gov, m.unrest_bp, report.city_def_final);
+    println!("  白银守恒（含 {} 逃逸官银）：{}",
+        report.escaped_silver_total, if silver_ok { "PASS" } else { "FAIL" });
+
+    let summary = if !report.actors.iter().any(|a| a.id == 1 && a.alive) {
+        "十年风雨：郡守陆严死于狱中复仇，谋士陆沉流亡带疤，主簿沈默接任郡守，青云郡在废墟上重归太平。"
+    } else {
+        "十年风雨：青云郡在旱灾与权斗中艰难求生，终迎太平。"
+    };
+    println!("  白话总结：{}", summary);
+    println!("════════════════════════════════════════════════════════════\n");
 }
 
 fn run_lab() {
