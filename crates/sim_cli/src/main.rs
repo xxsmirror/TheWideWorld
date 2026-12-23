@@ -3,7 +3,7 @@
 //! Slice 1 实现：100 年（400 季度）旱灾风洞 CLI。
 //! 戏剧模式：16 季度大旱微观人物碰撞实录。
 
-use sim_core::{step, CountyState, agent_v01, world_drama};
+use sim_core::{step, CountyState, agent_v01, world_drama, chronicle};
 
 /// 关键时间点（季度）
 const KEY_QUARTERS: [usize; 13] = [1, 20, 40, 48, 52, 60, 80, 120, 132, 160, 240, 320, 400];
@@ -14,6 +14,18 @@ fn main() {
         run_lab();
     } else if args.len() > 1 && args[1] == "world" {
         run_world();
+    } else if args.len() > 1 && args[1] == "chronicle" {
+        let mut seed: u64 = 1;
+        let mut i = 2;
+        while i < args.len() {
+            if args[i] == "--seed" && i + 1 < args.len() {
+                seed = args[i + 1].parse().unwrap_or(1);
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        run_chronicle(seed);
     } else {
         run_wind_tunnel();
     }
@@ -315,6 +327,24 @@ fn run_lab() {
     println!("{:<30} | {:<20} | {:<20} | {:<6}",
         ab3.name, ab3.baseline_action, ab3.ablated_action, if ab3.passed { "PASS" } else { "FAIL" });
     println!();
+}
+
+// ============================================================================
+// Slice 3：青云郡五十年随机社会压力测试（大白话史官）
+// ============================================================================
+
+fn run_chronicle(seed: u64) {
+    let report = chronicle::run_chronicle(seed);
+    let text = chronicle::render_chronicle(&report);
+    print!("{}", text);
+
+    let total = report.macro_final.silver_civil
+        + report.macro_final.silver_gov
+        + report.macro_final.silver_bandit
+        + report.escaped_silver_total;
+    if total != 1_550_000 {
+        std::process::exit(1);
+    }
 }
 
 

@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **最后更新时间**：2026-12-23
-- **当前切片**：S2B（world 十年郡县纪事——活人大脑接进 Slice 1 青云郡）— **已完成**
-- **整体进度**：3/4 切片完成（S1 宏观闭环、S2 Agent Core v0.1、S2B world 十年纪事）
+- **最后更新时间**：2026-12-24
+- **当前切片**：S3（chronicle 五十年随机社会压力测试 + 史官小传 + 种子控制）— **已完成**
+- **整体进度**：4/4 切片完成（S1 宏观闭环、S2 Agent Core v0.1、S2B world 十年纪事、S3 chronicle 五十年压力测试）
 
 ## 已完成
 
@@ -65,6 +65,15 @@
   - `crates/sim_cli/src/main.rs`：新增 `cargo run -p sim_cli -- world` 子命令，输出大白话《青云郡十年纪事》（顶部阅读说明、太平季度自动折叠、关键决策两行呈现、底部十年结局卡片）
   - 新黄金测试 `test_world_drama_golden_and_silver_conserved`：确定性逐字段一致、每季白银 1_550_000、第 99 年末精确宏观与人物状态全部通过
   - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 11 个测试全绿；`cargo run -p sim_cli -- world` 完整输出；Slice 1 / Slice 2 原有代码与测试不破坏
+- [x] 2026-12-24 — **Slice 3 chronicle 五十年随机社会压力测试完成**：
+  - `crates/sim_core/src/chronicle.rs`：新增 `chronicle` 模块（内联 SplitMix64 `Rng`、`CRole`/`CCommit`/`CIdea`/`CStatus`/`CRel`/`Person`/`ChronicleReport`），全 i64、BTreeMap/Vec、零浮点、零 HashMap、零第三方新依赖、零角色名/ID 剧情硬编码
+  - 纯数据驱动观念表 `idea_barrier`/`idea_signal_w` + 互斥约束（`KingSeed`↔`OrderFirst`）：`can_accept_idea`/`internalize_idea`/`hear_idea`
+  - 随机 27 人初始生成（1 郡守+3 幕僚+3 书吏+5 军将+5 乡绅+10 游侠/寒士，年龄 20~50，3~5 条稀疏关系，身份统计微调，30% 承诺/42% 观念）+ 代际新陈代谢（活跃<26 补生 18~25 岁、45% 承祖姓 warmth=75 并继承对血仇 80% 仇恨）
+  - 50 年天时周期（前 12 季平稳、40% 大旱 10~14 季 weather=4800、恢复期 28~48 季 20% 丰年）+ 郡守施政/狱中劫狱越狱/朝堂构陷/乡绅灾年/游侠刺恶起义/围城绝境冲阵破城易主，末尾复用 Slice 1 `step` 并每季校验白银守恒
+  - 大白话史官 `render_chronicle`：三块输出《五十年压力体检单》《青云郡五十年大事年表》《三位风云人物小传》（按 `drama_score` 取前 3）
+  - `crates/sim_cli/src/main.rs`：新增 `cargo run -p sim_cli -- chronicle [--seed <N>]` 子命令（省略 `--seed` 默认 1）
+  - 3 个新测试：`test_chronicle_deterministic_same_seed`、`test_chronicle_different_seeds_diverge`、`test_chronicle_50y_stress_invariants`（seed 1..=5 × 200 季 = 1000 季度，每季白银 `1_550_000`、无互斥观念并存、最终人口 >500、至少 3 位小传）
+  - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 13 个测试全绿；`chronicle --seed 1/2` 完整输出；Slice 1 / Slice 2 / world 原有代码与测试不破坏
 
 ## 阻塞项
 
@@ -72,9 +81,9 @@
 
 ## 下步指令
 
-1. **Slice 1 + Slice 2 + Slice 2B 均已完成**，下一步等待 Slice 3 任务分配
-2. 如需继续开发，按 `docs/spec.md` 中 S3 任务清单执行
-3. 所有代码已就绪，可直接进入下一切片
+1. **Slice 1 + Slice 2 + Slice 2B + Slice 3 均已完成**，全部切片交付完毕。
+2. 如需继续开发，按 `docs/spec.md` 中任务清单执行（当前无待办切片）。
+3. 所有代码已就绪，可直接进入下一切片或新需求。
 
 ## 技术要点记录
 
@@ -88,4 +97,7 @@
 - **拔线测试关键发现**：洞察力影响解释准度（甲 88→20 从"亲自查证"分叉到"护亲避险"）；观念+公开信号共同驱动集体预期（己有观念+有信号选"借机号召反抗"，无信号或无观念选"亲自查证"）；谋略决定能否有效执行复杂招式（乙 88→20 从"借刀诬陷"分叉到"隐忍观望"）
 - **Slice 2B world 关键设计**：把活人大脑接进宏观引擎——每季先广播宏观态势卡片（旱灾/山贼/城防/抗税）再两阶段结算；InfoCard 用 `BTreeMap<(ObsKind,u64),InfoCard>` 去重并软上限 16 张；观念 PeopleFirst/KingSeed 通过 barrier/interp/signal_w 三接口接入；`evaluate` 统一 17 种动作打分，blocked_by 底线拦截只记录不参选；末尾复用 Slice 1 `step` 宏观结算 + 围城掉城防 + 白银守恒断言
 - **Slice 2B 黄金发现**：第 92 年陆沉狱中复仇格杀郡守陆严、留下"弑父/弑主之疤"流亡，沈默接任郡守；第 99 年末百姓 2961、郡兵 148、白银守恒 PASS；秦霜/谢铮心防归零，沈默百姓口碑 -28
+- **Slice 3 chronicle 关键设计**：内联 SplitMix64（零第三方依赖）驱动 27~30 名随机人物 50 年（200 季度）生老病死与代际传承；纯数据驱动观念表 + `KingSeed`↔`OrderFirst` 互斥约束；思潮沿 `warmth>=35` 温情边传播（旱/民怨≥2500 时 `Heard→Internalized`）；郡守施政/劫狱越狱/朝堂构陷/乡绅灾年/游侠刺恶起义/围城绝境冲阵全通用引擎零角色名硬编码；每季复用 Slice 1 `step` 并严格校验白银 `1_550_000` 守恒
+- **Slice 3 史官输出**：三块大白话——《五十年压力体检单》（旱灾/围城/冲阵/逃官卷银/改朝换代/人口/山贼峰值/登场逝去/白银守恒 PASS）、《青云郡五十年大事年表》（按年份）、《三位风云人物小传》（按 `drama_score` 取前 3，逐位打印姓名/生死岁数/洞察谋略武勇/内化观念/民望/疤痕 + 完整人生节点）
+- **Slice 3 验收**：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 13 个测试全绿（确定性 + 种子发散 + seed 1..=5 共 1000 季度不变量）；`chronicle --seed 1/2` 完整输出；Slice 1 / Slice 2 / world 原有代码与测试不破坏
 

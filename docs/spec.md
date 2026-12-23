@@ -148,7 +148,7 @@ gross_yield   = (eff_farmers * BASE_YIELD * weather_bp / 10_000) * sec_factor_bp
 |------|----------|----------|----------|------|
 | S1 | 单郡宏观闭环最小试验场（`step` 推演 + 旱灾风洞 CLI） | `crates/sim_core`, `crates/sim_cli` | 黄金基准逐字段精确通过；不变量检查通过；clippy/test 全绿 | 未开始 |
 | S2 | Agent Core v0.1 最小活人引擎 + 6 种大脑对照实验 + 3 项拔线测试 | `crates/sim_core`, `crates/sim_cli` | 确定性测试通过；3 项拔线测试全 PASS；clippy 零警告；`cargo run -p sim_cli -- lab` 完整输出 | 已完成 |
-| S3 | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | 未开始 |
+| S3 | chronicle 五十年随机社会压力测试 + 史官小传 + 种子控制（`chronicle.rs` + `chronicle [--seed]` 子命令） | `crates/sim_core`, `crates/sim_cli` | 确定性/发散/50 年不变量 3 测试全绿；白银守恒；clippy 零警告；`chronicle --seed 1/2` 完整输出 | 已完成 |
 
 ## 验收标准
 
@@ -286,5 +286,73 @@ net_score = goal_gain - physical_risk - social_cost - identity_cost
 - [x] `cargo test --workspace` 全绿（含 Slice 1 + Slice 2 + 新黄金测试）
 - [x] `cargo run -p sim_cli -- world` 完整输出《青云郡十年纪事》
 - [x] Slice 1 / Slice 2 原有代码与测试不破坏
+
+## Slice 3：chronicle 五十年随机社会压力测试 + 史官小传 + 种子控制
+
+### 目标
+
+在不破坏 Slice 1（`cargo run -p sim_cli`）、`lab` 与 `world` 的前提下，新增 `crates/sim_core/src/chronicle.rs`（纯整数、零浮点、零 `HashMap`、零角色名/ID 硬编码、零第三方新依赖）与命令行子命令 `cargo run -p sim_cli -- chronicle --seed <N>`（省略 `--seed` 默认 `1`），模拟 26~30 名随机活跃人物在青云郡 50 年（200 季度）的生老病死、代际传承、思潮传播与王朝兴衰，输出普通人一眼能看懂的《五十年压力体检单》《青云郡五十年大事年表》《三位风云人物小传》。
+
+### 确定性随机数 SplitMix64（内联，不引入 rand）
+
+- `Rng { state: u64 }`，`state` 初始为 `seed`；`next_u64`：
+  `state = state.wrapping_add(0x9E37_79B9_7F4A_7C15)`；
+  `z = state; z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9)`；
+  `z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)`；返回 `z ^ (z >> 31)`。
+- `range_i64(lo, hi_inclusive)`：`lo + (next_u64() % (hi - lo + 1))`。
+- `chance_bp(bp)`：`(next_u64() % 10_000) < bp as u64`。
+
+### 纯数据驱动观念（含互斥规则）
+
+| 观念 | barrier | signal_w | 互斥 |
+|------|---------|----------|------|
+| `PeopleFirst`（民为贵） | `OpenGranary:-35, TaxAndHoard:+25, FleeWithSilver:+30, GentryRelief:-30, GentryHoard:+30` | 1000 | 无 |
+| `KingSeed`（王侯将相宁有种乎） | `LeadUprising:-50, TaxAndHoard:+15, StrikeTyrant:-25` | 2500 | `OrderFirst` |
+| `OrderFirst`（纲常为重） | `LeadUprising:+40, StrikeTyrant:+30, TaxAndHoard:-15` | 0 | `KingSeed` |
+
+- 互斥约束：已持有对立观念者不得接受新观念；内化某观念自动清除互斥的 `Heard` 观念。
+- 思潮沿温情边传播：每年第 2 季，持有观念者对 `warmth>=35` 的存活熟人有 `1200bp` 概率传播；`无 -> Heard`，旱灾或民怨 `>=2500` 时 `Heard -> Internalized` 并记入生平。
+
+### 随机人物生成与代际新陈代谢
+
+- 姓氏池 18 个、名字池 30 个（生成时尽量避免与已有全名重复，最多重试 12 次）。
+- 身份 `Role`：`Governor`(rank5)/`Advisor`(rank3)/`Officer`(rank3)/`Gentry`(rank3)/`Clerk`(rank1)/`Wanderer`(rank1)/`Rebel`(rank2)/`Exile`/`Fled`。
+- 初始第 1 年生成 27 人：1 郡守 + 3 幕僚 + 3 书吏 + 5 军将 + 5 乡绅 + 10 游侠/寒士；年龄 20~50 岁（以季度 `age_q` 计，岁数始终 `age_q/4`）；每人随机连结 3~5 条稀疏关系 `Rel{hope,grievance,warmth,fear}`。
+- 身份微调（统计倾向）：`Officer` 武勇 +18（钳制 45..=95）、军望 +20；`Advisor`/`Clerk` 谋略 +12、洞察 +10（35..=95）；`Gentry`/`Governor` 权贵声望 +25。约 30% 带 1 条核心承诺，约 42% 初始带 1 条观念。
+- 衰老病逝：每季 `age_q+=1`；`>=78` 必逝，`>=55` 每季病逝概率 `min(2000,(age_y-54)*90)` bp。郡守病逝按合法性公式 `rank*25+rep_elites/2+rep_army/2+power/3+acumen/4` 降序（同分按 ID 升序）继任。
+- 新人补位与跨代血仇：活跃在世 `<26` 时按缺口补生 18~25 岁新人，连结 2~3 条稀疏关系；45% 作为年长者（`>=38` 岁）后人/门生登场（继承姓氏、`warmth=75`、继承其对存活大仇人 `grievance>=70` 80% 的仇恨）。
+
+### 50 年动态天时周期（宏观初始 `P=5500,G=260,B=40,GC=350000,GG=350000,SC=950000,SG=580000,SB=20000,U=300`，总白银 `1_550_000`）
+
+- 前 12 季平稳；之后非旱非恢复、每年第 1 季 40% 概率爆发持续 10~14 季大旱（`weather_bp=4800`）；大旱结束强制进入 28~48 季恢复期（平年 10000，20% 丰年 10500）。大旱开始/结束各记年表并重置 `acted_in_drought` 与 `hoard_logged_in_drought`。
+
+### 核心互动要点
+
+- 郡守施政：高确信密报下狱候审（`hope=0,grievance+45`，出狱 12 季保护）；城防危急（`city_def<=40` 且有义军）按 `survival+acumen/2-dignity>40` 且无 `ProtectCommoners` 则 55% 卷官库 1/4 白银潜逃（守恒）否则开城献降（义军登基 `"X氏新政"`、开仓半数、`honeymoon_q=8`）；旱年按"收益减阻力"比 `加税保仓(28%)` 与 `减税开仓(12%+放粮 min(GG/4,130000))`，蜜月期优先轻税。
+- 狱中劫狱/越狱复仇：羁押 `>=2` 季，重情非独狼同伴可劫狱获救；否则 `hope<=10 && grievance>=80` 且谋略武勇达标则越狱刺杀（成则流亡带疤 `"越狱弑上"`，败则伏诛）；满 5 季获释并 12 季保护。
+- 朝堂构陷：高谋略高权欲无 `NeverBetray` 的书吏/幕僚动乱时 1 步预演构陷政敌，被识破则反遭下狱。
+- 乡绅灾年抉择：散私粮施粥（降民怨涨民望、`defense>=45` 熟人 `-18`/`warmth+25`）或囤粮居奇（每轮年表最多精选 2 条）。
+- 游侠刺恶/寒士起义：高武勇游侠民怨 `>=2500` 时刺恶官/仇敌（成震动全郡，败入狱 12 季冷静期）；无义军且 `bandits>=150 && unrest>=3800` 时按 `charisma/2+support/120+power/3-(45+LeadUprising修正)>=52` 涌现新义军首领；平年 `bandits<35 && unrest<1500` 自动蛰伏。
+- 围城/绝境冲阵/破城易主：义军 `bandits>=max(180,garrison*16/10) && unrest>=5000` 围城掉城防 `min(40,(bandits-garrison)*22/max(1,garrison))`；城防 `<=35%` 高武勇军将冲阵（武勇高出 `>=5` 阵斩首领保城，否则殉城）；城防归零破城易主、大赦、开仓半数、`honeymoon_q=8`。
+- 每季末尾调用 Slice 1 `step`，严格校验白银守恒。
+
+### 大白话史官输出（3 块）
+
+1. 《五十年压力体检单》（Seed N）：旱灾轮数、围城、绝境冲阵、逃官卷银次数与金额、改朝换代次数与最终政权、人口最低/最高/最终、山贼峰值、累计登场/逝去、白银守恒 `PASS`。
+2. 《青云郡五十年大事年表》：按年份顺序列出核心转折点。
+3. 《三位风云人物小传》：按 `drama_score` 取前 3，逐位打印 `姓名|生死与岁数|洞察/谋略/武勇|内化观念|民望|疤痕` 并按年份列出完整人生节点。
+
+### 自动化单元测试
+
+- `test_chronicle_deterministic_same_seed`：同 seed=1 连跑两遍，宏观/年表/文本/前三小传逐字一致。
+- `test_chronicle_different_seeds_diverge`：seed=1 与 seed=2 年表或最终状态不同。
+- `test_chronicle_50y_stress_invariants`：seed=1..=5 共 5 个 50 年宇宙（1000 季度），每季白银绝对守恒 `==1_550_000`、无互斥观念并存、最终人口 `>500`、至少 3 位小传。
+
+### 验收标准
+
+- [x] `cargo clippy --workspace --all-targets -- -D warnings` 零警告
+- [x] `cargo test --workspace` 全绿（Slice 1 + Slice 2 + Slice 2B + 3 个新 chronicle 测试）
+- [x] `cargo run -p sim_cli -- chronicle --seed 1` / `--seed 2` 完整输出三块大白话史官报告
+- [x] Slice 1 / Slice 2 / world 原有代码与测试不破坏
 
 
