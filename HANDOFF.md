@@ -5,8 +5,8 @@
 ## 当前状态
 
 - **最后更新时间**：2026-12-23
-- **当前切片**：S1（单郡宏观闭环最小试验场）— **已完成**；戏剧实验模块 — **已完成**
-- **整体进度**：1/3 切片完成 + 实验模块完成
+- **当前切片**：S2（Agent Core v0.1 最小活人引擎 + 6 种大脑对照实验 + 3 项拔线测试）— **已完成**
+- **整体进度**：2/3 切片完成
 
 ## 已完成
 
@@ -36,6 +36,27 @@
   - `crates/sim_cli/src/main.rs`：支持 `cargo run -p sim_cli -- drama` 命令，每季度打印宏观摘要 + 人物决策（主选 vs 弃次选 + 四项拆解）
   - 3 个新测试：`test_drama_deterministic_and_silver_conserved`（确定性与白银守恒）、`test_drama_characters_alive`、`test_drama_no_hardcoded_character_logic`
   - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告通过；`cargo test --workspace` 7 个测试全绿；`cargo run -p sim_cli -- drama` 16 季度完整输出
+- [x] 2026-12-23 — **Slice 2 Agent Core v0.1 精准修复完成（5 项全部落地）**：
+  - 稀疏信息分发：军伍圈（深夜运粮+同袍被押+高代价护民）vs 百姓圈（深夜运粮+灾年加税+公开抗税），消灭上帝视角
+  - 专属解释池：每种 ObservationKind 绑定 2~3 个语义合理的 InterpretationKind，新增 PoliticalPurge/LawfulArrest/StagedShow/RisingRevolt/IsolatedNoise
+  - 连续权重打分：洞察提升正确解释权重，防御偏见 `(defense-50)/2`，目标立场 `goal_interp_bias`，消灭 insight>=50 一刀切
+  - 承诺锁真考验：SellOutComrade 加入动作池，违反 NeverBetrayComrade/NeverHarmInnocent 直接拦截，备注打印 `[承诺锁拦截: ...]`
+  - 对手预演真算数：preview_adjusts_risk 读取目标角色 insight/warmth/hope，算出识破反噬概率与惩罚，乙预演目标戊风险+26
+  - 防御滞后真松动：戊防御 85→78（第一次收到高代价真诚证据），阶段二 78→78（已有证据不再降），update_defense 阶梯式
+  - 集体预期动态计算：从 1000bp 基础值 + 信号数量×3000 + 观念权重推算，戊 4000bp、己 6000bp（阶段二 10500bp）
+  - RescueAlly 收益封顶：warmth×50% + commitment_bonus(30)，对毫无牵挂的孤独者收益极低
+  - VerifyInPerson 风险修正：social_access<30 时 +40 物理风险，己（底层百姓）无法负担查证
+  - 事件二三阶段因果回灌：phase1 行动 → new_facts → 按圈层灌入 info_space → update_defense → phase2 重新决策
+  - changed_notes 报告防御/集体预期变化：甲 30→23、乙 20→13、戊 85→78、己 40→33、集体预期 4000→7000/6000→10500bp
+  - 3 项拔线测试全部 PASS：甲洞察 88→20、己观念+信号开/关、乙谋略 88→20
+  - 验收：cargo test 9/9 全绿、clippy 零警告、lab 完整输出含阶段一二+changed_notes+拔线表
+  - 重构替换旧 `drama.rs` 草稿为 `agent_v01.rs`：观察与解释分离（ObservationKind/InterpretationKind）、纯数据驱动观念（IdeaDef 3 接口）、通用机制封装（insight/acumen 正交脑力、承诺锁退路防御心态）
+  - 通用决策引擎 `generate_candidates()`：从 info_space 卡片生成候选动作，统一算账 `net = goal_gain - physical_risk - social_cost - identity_cost`，承诺锁非补偿性拦截
+  - 1 步对手预演：`acumen >= 70` 且评估 Playbook 时触发，预测目标反应并折算物理风险
+  - 6 种大脑对照实验：甲(高洞察低谋略护亲)、乙(低洞察高谋略夺权)、丙(高洞察高谋略持正)、丁(中洞察强承诺持正)、戊(高防御求存)、己(内化观念破序)
+  - 3 项拔线测试全部 PASS：甲洞察力 88→20、己观念/信号开/关、乙谋略 88→20
+  - `crates/sim_cli`：新增 `cargo run -p sim_cli -- lab` 子命令，打印 6 人决策实录 + 拔线对照表
+  - 验收：`cargo clippy --workspace --all-targets -- -D warnings` 零警告；`cargo test --workspace` 9 个测试全绿；`cargo run -p sim_cli -- lab` 完整输出；Slice 1 原有测试不破坏
 
 ## 阻塞项
 
@@ -43,8 +64,8 @@
 
 ## 下步指令
 
-1. **Slice 1 + 戏剧实验模块均已完成**，下一步等待 Slice 2 任务分配
-2. 如需继续开发，按 `docs/spec.md` 中 S2/S3 任务清单执行
+1. **Slice 1 + Slice 2 均已完成**，下一步等待 Slice 3 任务分配
+2. 如需继续开发，按 `docs/spec.md` 中 S3 任务清单执行
 3. 所有代码已就绪，可直接进入下一切片
 
 ## 技术要点记录
@@ -55,4 +76,6 @@
 - **戏剧实验模块**：16 季度大旱碰撞，6 名角色跑同一套通用引擎，确定性测试通过，白银守恒 PASS
 - **关键发现**：初始状态 P=8000/G=400/B=100，在 100 年模拟中人口增长至 10000（土地承载上限），山贼快速消散至 3 人，系统进入稳定平衡态
 - **戏剧引擎关键设计**：信息空间约束（角色只能使用自己 info_space 里的卡片生成候选动作）+ 通用打分器（收益 − 风险阻力 − 社交阻力 − 心理阻力），零角色 ID/名字硬编码
+- **Agent Core v0.1 关键设计**：观察与解释分离（InfoCard 拆分 ObservationKind/InterpretationKind）+ 纯数据驱动观念（IdeaDef 3 接口：normative_barrier_mods / interp_prior_mods / collective_signal_weight）+ 统一算账公式（net = goal_gain - physical_risk - social_cost - identity_cost）+ 承诺锁非补偿性拦截 + 1 步对手预演（acumen >= 70 触发）
+- **拔线测试关键发现**：洞察力影响解释准度（甲 88→20 从"亲自查证"分叉到"护亲避险"）；观念+公开信号共同驱动集体预期（己有观念+有信号选"借机号召反抗"，无信号或无观念选"亲自查证"）；谋略决定能否有效执行复杂招式（乙 88→20 从"借刀诬陷"分叉到"隐忍观望"）
 

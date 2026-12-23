@@ -3,15 +3,15 @@
 //! Slice 1 实现：100 年（400 季度）旱灾风洞 CLI。
 //! 戏剧模式：16 季度大旱微观人物碰撞实录。
 
-use sim_core::{step, CountyState, drama};
+use sim_core::{step, CountyState, agent_v01};
 
 /// 关键时间点（季度）
 const KEY_QUARTERS: [usize; 13] = [1, 20, 40, 48, 52, 60, 80, 120, 132, 160, 240, 320, 400];
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() > 1 && args[1] == "drama" {
-        run_drama();
+    if args.len() > 1 && args[1] == "lab" {
+        run_lab();
     } else {
         run_wind_tunnel();
     }
@@ -117,67 +117,102 @@ fn run_wind_tunnel() {
     }
 }
 
-fn run_drama() {
-    println!("=== 青云郡第 90~93 年大旱碰撞实录（16 季度）===\n");
+fn run_lab() {
+    println!("=== 同一危机，6 种大脑对照实验 ===");
+    println!("=== 青云郡大旱第一年秋夜 ===\n");
 
-    let mut state = drama::create_drama_scenario();
-    let initial_silver = state.total_silver();
+    let result = agent_v01::run_crisis_scenario();
 
-    for quarter in 1..=16 {
-        let weather_bp = if quarter <= 12 { 5500 } else { 10_000 };
-        let tax_grain_bp = if quarter <= 12 { 3500 } else { 2000 };
-        let year = 90 + (quarter - 1) / 4;
-        let season = ["春", "夏", "秋", "冬"][(quarter - 1) % 4];
+    // === 阶段一：初始决策 ===
+    println!("── 阶段一：初始决策 ──");
+    for d in &result.phase1_decisions {
+        println!("[{}] 洞察{} 谋略{} 目标:{}", d.char_name,
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.insight).unwrap_or(0),
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.acumen).unwrap_or(0),
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.goal.display_name()).unwrap_or("?"));
 
-        let result = drama::drama_step(&mut state, weather_bp, tax_grain_bp);
+        for (obs, interp, correct) in &d.interpretation_trace {
+            let mark = if *correct { "✓" } else { "✗" };
+            println!("  观察: {} → 解释: {}{}", obs.display_name(), interp.display_name(), mark);
+        }
 
-        // 1. 宏观与城防状态摘要
-        println!("── 第 {} 年{}季 (季度 {}) ──", year, season, quarter);
-        println!("  宏观: P={} G={} B={} | GC={} GG={} | SC={} SG={} SB={} | U={}bp | 城防={}% | 政权={}",
-            result.macro_after.peasants, result.macro_after.garrison, result.macro_after.bandits,
-            result.macro_after.grain_civil, result.macro_after.grain_gov,
-            result.macro_after.silver_civil, result.macro_after.silver_gov, result.macro_after.silver_bandit,
-            result.macro_after.unrest_bp, result.city_defense_after, result.regime_after.display_name());
+        let c = &d.chosen;
+        println!("  主选: {}(净分={:+}) | 收益{} 风险{} 人情{} 底线{}",
+            c.action.display_name(), c.net_score, c.goal_gain, c.physical_risk, c.social_cost, c.identity_cost);
 
-        // 2. 每个产生关键行动的人物决策
-        for d in &result.decisions {
-            let chosen_name = d.chosen.action.display_name();
-            println!("  [{}] 选: {}(净分 {:+}) | 收益{} 风险{} 社交{} 心理{}",
-                d.char_name, chosen_name, d.chosen.net_score,
-                d.chosen.benefit, d.chosen.risk_friction,
-                d.chosen.social_friction, d.chosen.moral_friction);
-            if let Some(ref second) = d.second_choice {
-                let second_name = second.action.display_name();
-                println!("         弃次选: {}(净分 {:+}) | 收益{} 风险{} 社交{} 心理{}",
-                    second_name, second.net_score,
-                    second.benefit, second.risk_friction,
-                    second.social_friction, second.moral_friction);
-            }
+        if let Some(ref second) = d.second_choice {
+            println!("  弃次选: {}(净分={:+}) | 收益{} 风险{} 人情{} 底线{}",
+                second.action.display_name(), second.net_score, second.goal_gain, second.physical_risk, second.social_cost, second.identity_cost);
+        }
+
+        println!("  备注: {}", d.notes);
+        println!();
+    }
+
+    // === 阶段一行动产生新事实回灌 ===
+    if !result.new_facts.is_empty() {
+        println!("── 阶段一行动产生新事实回灌 ──");
+        for fact in &result.new_facts {
+            println!("  {}", fact);
         }
         println!();
     }
 
-    // 3. 4 年结局汇总
-    println!("=== 4 年结局汇总 ===");
-    for c in &state.characters {
-        let status = if !c.alive { "死亡".to_string() } else if c.imprisoned { "狱中".to_string() }
-            else if c.fled_silver > 0 {
-            format!("潜逃(私银={})", c.fled_silver)
-        } else { "存活".to_string() };
-        println!("  {} ({}): {}", c.name, c.role.display_name(), status);
-    }
-    println!("\n政权归属: {}", state.regime.display_name());
-    println!("城防: {}%", state.city_defense);
+    // === 阶段二：重新决策 ===
+    println!("── 阶段二：重新决策（心态/防御/集体预期变化） ──");
+    for d in &result.decisions {
+        println!("[{}] 洞察{} 谋略{} 目标:{}", d.char_name,
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.insight).unwrap_or(0),
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.acumen).unwrap_or(0),
+            agent_v01::create_six_characters().iter().find(|c| c.id == d.char_id).map(|c| c.goal.display_name()).unwrap_or("?"));
 
-    let final_silver = state.total_silver();
-    let conservation_pass = final_silver == initial_silver;
-    println!("\n白银守恒检查: {} (初始: {}, 最终: {})",
-        if conservation_pass { "PASS" } else { "FAIL" },
-        initial_silver, final_silver);
+        for (obs, interp, correct) in &d.interpretation_trace {
+            let mark = if *correct { "✓" } else { "✗" };
+            println!("  观察: {} → 解释: {}{}", obs.display_name(), interp.display_name(), mark);
+        }
 
-    if !conservation_pass {
-        std::process::exit(1);
+        let c = &d.chosen;
+        println!("  主选: {}(净分={:+}) | 收益{} 风险{} 人情{} 底线{}",
+            c.action.display_name(), c.net_score, c.goal_gain, c.physical_risk, c.social_cost, c.identity_cost);
+
+        if let Some(ref second) = d.second_choice {
+            println!("  弃次选: {}(净分={:+}) | 收益{} 风险{} 人情{} 底线{}",
+                second.action.display_name(), second.net_score, second.goal_gain, second.physical_risk, second.social_cost, second.identity_cost);
+        }
+
+        println!("  备注: {}", d.notes);
+        println!();
     }
+
+    // === 被阶段一行为撬动而改主意的人 ===
+    if !result.changed_notes.is_empty() {
+        println!("── 被阶段一行为撬动而改主意的人 ──");
+        for note in &result.changed_notes {
+            println!("  {}", note);
+        }
+        println!();
+    }
+
+    // === 拔线测试对照表 ===
+    println!("── 拔线测试对照表 ──");
+    println!("{:<30} | {:<20} | {:<20} | {:<6}", "拔线项", "基准选择", "拔线后选择", "有效性");
+    println!("--------------------------------------------------------------------");
+
+    let ab1 = agent_v01::run_ablation_test_1();
+    println!("{:<30} | {:<20} | {:<20} | {:<6}",
+        ab1.name, ab1.baseline_action, ab1.ablated_action, if ab1.passed { "PASS" } else { "FAIL" });
+
+    for ab2 in agent_v01::run_ablation_test_2() {
+        println!("{:<30} | {:<20} | {:<20} | {:<6}",
+            ab2.name, ab2.baseline_action, ab2.ablated_action, if ab2.passed { "PASS" } else { "FAIL" });
+    }
+
+    let ab3 = agent_v01::run_ablation_test_3();
+    println!("{:<30} | {:<20} | {:<20} | {:<6}",
+        ab3.name, ab3.baseline_action, ab3.ablated_action, if ab3.passed { "PASS" } else { "FAIL" });
+    println!();
 }
+
+
 
 

@@ -147,7 +147,7 @@ gross_yield   = (eff_farmers * BASE_YIELD * weather_bp / 10_000) * sec_factor_bp
 | 切片 | 任务描述 | 涉及目录 | 验收标准 | 状态 |
 |------|----------|----------|----------|------|
 | S1 | 单郡宏观闭环最小试验场（`step` 推演 + 旱灾风洞 CLI） | `crates/sim_core`, `crates/sim_cli` | 黄金基准逐字段精确通过；不变量检查通过；clippy/test 全绿 | 未开始 |
-| S2 | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | 未开始 |
+| S2 | Agent Core v0.1 最小活人引擎 + 6 种大脑对照实验 + 3 项拔线测试 | `crates/sim_core`, `crates/sim_cli` | 确定性测试通过；3 项拔线测试全 PASS；clippy 零警告；`cargo run -p sim_cli -- lab` 完整输出 | 已完成 |
 | S3 | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | 未开始 |
 
 ## 验收标准
@@ -156,4 +156,82 @@ gross_yield   = (eff_farmers * BASE_YIELD * weather_bp / 10_000) * sec_factor_bp
 - [x] 测试验收：`cargo clippy --all-targets -- -D warnings` 与 `cargo test` 全部通过
 - [x] 文档验收：`docs/spec.md`、`docs/rules/10-architecture.md`、`docs/rules/30-testing.md` 定稿
 - [ ] 安全验收：<!-- TODO -->
+
+## Slice 2：Agent Core v0.1 最小活人引擎
+
+### 目标
+
+在不破坏 Slice 1 宏观单郡代码的前提下，落地一套干净、通用、数据驱动的最小人物大脑引擎 `agent_v01`，并用命令行运行"同一危机、6 种大脑"对照实验以及 3 项自动拔线测试。
+
+### 核心数据协议
+
+#### 观察与解释分离（InfoCard）
+
+每个人物维护有限的 `info_space: Vec<InfoCard>`。每张 InfoCard 把客观观察 `ObservationKind` 和主观解释 `InterpretationKind` 彻底拆开：
+
+| ObservationKind | 含义 | 正确解释 | 错误解释 |
+|---|---|---|---|
+| NightGrainTransfer | 深夜运粮 | SecretDefensePrep（秘密备战） | GovStealingGrain（官府盗粮） |
+| TaxHikeInDrought | 灾年加税 | StateHardship（朝廷难处） | Tyranny（暴政失德） |
+| AllyDetained | 同袍被押 | StateHardship（朝廷难处） | Tyranny（暴政失德） |
+| CostlySincerity | 高代价护民 | GenuineAlly（真诚可托） | ExploitableChaos（混乱可乘） |
+| PublicRebelSignal | 公开抗税呼声 | GenuineAlly（真诚可托） | ExploitableChaos（混乱可乘） |
+
+InfoCard 字段：`observation`、`interpretation: Option<InterpretationKind>`、`source_id`、`confidence_bp`、`freshness`、`is_correct`。
+
+#### 纯数据驱动观念（IdeaDef）
+
+观念通过 3 个数据接口接入引擎：
+
+- `normative_barrier_mods: BTreeMap<ActionKind, i64>`：修改某类行动的规范心理门槛（负值=降低门槛=增加收益）
+- `interp_prior_mods: BTreeMap<(ObservationKind, InterpretationKind), i64>`：调整同一观察下不同解释的先验倾向权重
+- `collective_signal_weight: i64`：决定人物从公开信号中推导出主观集体支持预期的敏感度
+
+观念状态分 `Heard`（听过，仅 30% 权重）和 `Internalized`（内化，100% 权重）。
+
+#### 通用机制封装
+
+- **两项正交脑力**：`insight: i64`（洞察 0..=100，决定解释准度）、`acumen: i64`（谋略 0..=100，决定能否匹配多步招式及做 1 步对手预演）
+- **三根绳**：动态目的 `Goal`、稀疏核心承诺 `commitments: Vec<Commitment>`（非补偿性锁）、有向关系 `hope/grievance/warmth/fear`
+- **退路**：`exit_alternative: i64`（0..=100）
+- **防御心态**：`defense_level: i64`（带滞后性，高防御增加信任类动作社交成本）
+
+#### 统一算账公式
+
+```
+net_score = goal_gain - physical_risk - social_cost - identity_cost
+```
+
+- `goal_gain = 100 * goal_alignment / 100 + collective_support_bonus + idea_normative_mods`
+- `physical_risk`：基础风险，洞察力降低查证风险，低谋略者执行复杂招式额外 +30，高谋略者做对手预演调整风险
+- `social_cost`：基础社交成本 + 关系修正 + 防御修正
+- `identity_cost`：基础身份成本，违反承诺 = i64::MAX（非补偿性锁）
+
+### 6 种大脑对照实验
+
+6 名底色完全不同的纯参数角色，全部用通用结构体初始化，零专属逻辑：
+
+| 角色 | 洞察 | 谋略 | 目标 | 承诺 | 退路 | 防御 | 关键行为 |
+|---|---|---|---|---|---|---|---|
+| 甲 | 88 | 25 | 护亲 | 护家 | 10 | 30 | 看穿真相但无退路，首要护亲 |
+| 乙 | 30 | 88 | 夺权 | 无 | 70 | 20 | 未必看准真相，擅长招式借乱套利 |
+| 丙 | 90 | 85 | 持正 | 无 | 80 | 10 | 看清全局，用最小杠杆投石 |
+| 丁 | 55 | 50 | 持正 | 不害无辜+不背同袍 | 40 | 30 | 承诺锁拦截违背底线选项 |
+| 戊 | 60 | 40 | 求存 | 无 | 30 | 85 | 高防御，信任缓慢撬动 |
+| 己 | 50 | 30 | 破序 | 无 | 20 | 40 | 内化"王侯将相"，撬动门槛+滤镜+集体预期 |
+
+### 3 项拔线测试
+
+1. **拔线 1**：甲洞察力 88→20，验证同一观察产生不同解释导致行动分叉
+2. **拔线 2**：己观念内化开/关 + 公开信号开/关，验证三种状态下行动差异
+3. **拔线 3**：乙谋略 88→20，验证高谋略者靠招式库与对手预演避开反噬
+
+### 验收标准
+
+- [x] 确定性：`test_agent_v01_deterministic` 跑两遍逐字段完全一致
+- [x] 拔线测试：3 项全部 PASS
+- [x] clippy 零警告
+- [x] cargo test 全绿（9 个测试）
+- [x] `cargo run -p sim_cli -- lab` 完整输出
+- [x] Slice 1 原有测试不破坏
 
